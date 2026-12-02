@@ -1,6 +1,7 @@
 # Unreleased
 
 - Add `AlphaMode` and `Surface::set_alpha_mode`, so a Wayland surface can present premultiplied ARGB8888 and keep its transparency.
+- Android: `AlphaMode::Premultiplied` presents RGBA8888 buffers, so layers under the window show through.
 
 # 0.4.7
 
