@@ -12,12 +12,13 @@ use raw_window_handle::AndroidNdkWindowHandle;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 
 use crate::error::InitError;
-use crate::{util, BufferInterface, Rect, SoftBufferError, SurfaceInterface};
+use crate::{util, AlphaMode, BufferInterface, Rect, SoftBufferError, SurfaceInterface};
 
 /// The handle to a window for software buffering.
 #[derive(Debug)]
 pub struct AndroidImpl<D, W> {
     native_window: NativeWindow,
+    format: HardwareBufferFormat,
     window: W,
     _display: PhantomData<D>,
 }
@@ -42,6 +43,7 @@ impl<D: HasDisplayHandle, W: HasWindowHandle> SurfaceInterface<D, W> for Android
 
         Ok(Self {
             native_window,
+            format: HardwareBufferFormat::R8G8B8X8_UNORM,
             _display: PhantomData,
             window,
         })
@@ -52,7 +54,21 @@ impl<D: HasDisplayHandle, W: HasWindowHandle> SurfaceInterface<D, W> for Android
         &self.window
     }
 
-    /// Also changes the pixel format to [`HardwareBufferFormat::R8G8B8A8_UNORM`].
+    fn supports_alpha_mode(&self, _alpha_mode: AlphaMode) -> bool {
+        true
+    }
+
+    /// Takes effect at the next [`Self::resize`]. SurfaceFlinger reads RGBA buffers as
+    /// premultiplied.
+    fn set_alpha_mode(&mut self, alpha_mode: AlphaMode) {
+        self.format = match alpha_mode {
+            AlphaMode::Ignored => HardwareBufferFormat::R8G8B8X8_UNORM,
+            AlphaMode::Premultiplied => HardwareBufferFormat::R8G8B8A8_UNORM,
+        };
+    }
+
+    /// Also changes the pixel format to [`HardwareBufferFormat::R8G8B8X8_UNORM`], or
+    /// [`HardwareBufferFormat::R8G8B8A8_UNORM`] with [`AlphaMode::Premultiplied`].
     fn resize(&mut self, width: NonZeroU32, height: NonZeroU32) -> Result<(), SoftBufferError> {
         let (width, height) = (|| {
             let width = NonZeroI32::try_from(width).ok()?;
@@ -66,7 +82,7 @@ impl<D: HasDisplayHandle, W: HasWindowHandle> SurfaceInterface<D, W> for Android
                 width.into(),
                 height.into(),
                 // Default is typically R5G6B5 16bpp, switch to 32bpp
-                Some(HardwareBufferFormat::R8G8B8X8_UNORM),
+                Some(self.format),
             )
             .map_err(|err| {
                 SoftBufferError::PlatformError(
